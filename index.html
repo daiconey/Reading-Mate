@@ -1,0 +1,755 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>音読メイト - Reading Pacer</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Shippori+Mincho:wght@400;700&family=Zen+Maru+Gothic:wght@400;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Zen Maru Gothic', sans-serif;
+            background-color: #f5f5f0; /* Paper color */
+        }
+        .font-mincho {
+            font-family: 'Shippori Mincho', serif;
+        }
+        /* Hide scrollbar for clean look */
+        .no-scrollbar::-webkit-scrollbar {
+            display: none;
+        }
+        .no-scrollbar {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+        }
+        
+        /* Reading Highlight Styles */
+        .char-span {
+            transition: color 0.2s, background-color 0.2s, border-color 0.2s;
+            border-radius: 2px;
+            border-bottom: 2px solid transparent;
+        }
+
+        /* Mode: Underline (Default) - Least intrusive */
+        .mode-underline .char-active {
+            border-bottom-color: #4f46e5; /* Indigo-600 */
+            color: #1e1b4b; /* Indigo-950 */
+            font-weight: bold;
+        }
+
+        /* Mode: Marker - Like a highlighter pen */
+        .mode-marker .char-active {
+            background-color: #fef08a; /* Yellow-200 */
+            color: #000;
+        }
+
+        /* Mode: Text Color - Simple color change */
+        .mode-text .char-active {
+            color: #ea580c; /* Orange-600 */
+            font-weight: bold;
+        }
+
+        /* Common Read State */
+        .char-read {
+            color: #6b7280; /* Gray-500: Not too faint */
+        }
+        
+        /* Vertical Text Mode */
+        .vertical-text {
+            writing-mode: vertical-rl;
+            text-orientation: upright;
+            height: 60vh;
+            width: 100%;
+            overflow-x: auto;
+            overflow-y: hidden;
+        }
+
+        /* Vertical adjustments for underline mode */
+        .vertical-text.mode-underline .char-active {
+            border-bottom: none;
+            border-left: 2px solid #4f46e5; /* Border appears on the left in vertical mode */
+        }
+        
+        /* Range Input Styling */
+        input[type=range] {
+            -webkit-appearance: none; 
+            background: transparent; 
+        }
+        input[type=range]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            height: 16px;
+            width: 16px;
+            border-radius: 50%;
+            background: #4f46e5;
+            cursor: pointer;
+            margin-top: -6px; 
+        }
+        input[type=range]::-webkit-slider-runnable-track {
+            width: 100%;
+            height: 4px;
+            cursor: pointer;
+            background: #cbd5e1;
+            border-radius: 2px;
+        }
+    </style>
+</head>
+<body class="text-gray-800 h-screen flex flex-col overflow-hidden">
+
+    <!-- Header -->
+    <header class="bg-white shadow-sm z-10 py-3 px-6 flex justify-between items-center shrink-0">
+        <div class="flex items-center gap-2">
+            <i class="fas fa-book-open text-indigo-600 text-xl"></i>
+            <h1 class="text-xl font-bold tracking-wider text-gray-700">音読メイト</h1>
+        </div>
+        <div class="text-sm text-gray-500 hidden sm:block">
+            声に出して、言葉を味わおう。
+        </div>
+    </header>
+
+    <!-- Main Content -->
+    <main class="flex-1 flex flex-col md:flex-row overflow-hidden">
+        
+        <!-- Left Panel: Settings & Input -->
+        <div class="w-full md:w-1/3 bg-white border-r border-gray-200 flex flex-col h-full z-20 shadow-lg md:shadow-none transition-transform duration-300" id="controlPanel">
+            
+            <div class="p-5 overflow-y-auto flex-1 custom-scrollbar">
+                <!-- Text Input -->
+                <div class="mb-6">
+                    <label class="block text-sm font-bold text-gray-700 mb-1">
+                        <i class="fas fa-pen-nib mr-1"></i> テキスト入力
+                    </label>
+                    <div class="text-xs text-gray-500 mb-2 leading-relaxed">
+                        <i class="fas fa-info-circle text-indigo-500"></i> ブラウザの画面コピーではなく、<strong>HTMLソース</strong>または<strong>テキストファイル(.txt)</strong>の中身を貼り付けてください。
+                    </div>
+                    <textarea id="sourceText" class="w-full h-40 p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 text-sm font-mincho leading-relaxed resize-none" placeholder="ここに貼り付けてください。&#13;&#10;例: <ruby>吾輩<rt>わがはい</rt></ruby> ... タグ付きなら削除できます。&#13;&#10;例: 吾輩《わがはい》 ... 青空文庫形式も削除できます。"></textarea>
+                    
+                    <!-- Tools Row -->
+                    <div class="flex flex-col gap-2 mt-2">
+                        <!-- Clean Button -->
+                        <div class="flex justify-end">
+                            <button id="cleanBtn" onclick="cleanText()" class="text-xs bg-gray-100 hover:bg-gray-200 text-gray-600 px-3 py-1.5 rounded transition flex items-center border border-gray-300 shadow-sm">
+                                <i class="fas fa-eraser mr-1"></i>ルビ・タグ削除
+                            </button>
+                        </div>
+
+                        <!-- Sample Selector -->
+                        <div class="bg-indigo-50 p-3 rounded-lg border border-indigo-100">
+                            <label class="block text-xs font-bold text-indigo-800 mb-1.5">
+                                <i class="fas fa-clock mr-1"></i>時間で選ぶサンプル
+                            </label>
+                            <div class="flex gap-2">
+                                <select id="sampleSelect" onchange="loadSelectedSample()" class="flex-1 text-xs border-indigo-200 rounded border p-1.5 bg-white text-gray-700 focus:outline-none focus:border-indigo-500">
+                                    <option value="" disabled selected>▼ 作品を選択してください</option>
+                                    <option value="ame">【1分】雨ニモマケズ (宮沢賢治)</option>
+                                    <option value="melos">【3分】走れメロス - 冒頭 (太宰治)</option>
+                                    <option value="kusamakura">【5分】草枕 - 冒頭 (夏目漱石)</option>
+                                    <option value="lemon">【7分】檸檬 - 冒頭 (梶井基次郎)</option>
+                                    <option value="sangetsuki">【10分】山月記 - 冒頭 (中島敦)</option>
+                                </select>
+                                <button id="loadSampleBtn" onclick="loadSelectedSample()" class="bg-indigo-600 hover:bg-indigo-700 text-white px-3 py-1.5 rounded transition text-xs font-bold whitespace-nowrap">
+                                    読込
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Settings -->
+                <div class="space-y-6">
+                    <!-- Speed Control -->
+                    <div class="bg-gray-50 p-4 rounded-xl">
+                        <div class="flex justify-between items-center mb-2">
+                            <label class="text-sm font-bold text-gray-700">読む速さ</label>
+                            <span class="text-indigo-600 font-bold bg-white px-2 py-0.5 rounded text-sm shadow-sm">
+                                <span id="speedDisplay">300</span> 文字/分
+                            </span>
+                        </div>
+                        <input type="range" id="speedInput" min="100" max="800" step="10" value="300" class="w-full">
+                        <div class="flex justify-between text-xs text-gray-400 mt-1">
+                            <span>ゆっくり</span>
+                            <span>普通</span>
+                            <span>速読</span>
+                        </div>
+                    </div>
+
+                    <!-- Appearance -->
+                    <div>
+                        <label class="block text-sm font-bold text-gray-700 mb-2">表示設定</label>
+                        <div class="grid grid-cols-2 gap-3 mb-3">
+                             <!-- Guide Type -->
+                             <div class="col-span-2">
+                                <span class="text-xs text-gray-500 block mb-1">ガイドの見た目</span>
+                                <div class="flex bg-gray-100 p-1 rounded-lg">
+                                    <button onclick="setGuideMode('mode-underline')" id="btn-underline" class="flex-1 text-xs py-1.5 rounded shadow-sm bg-white text-indigo-600 font-bold transition">下線</button>
+                                    <button onclick="setGuideMode('mode-text')" id="btn-text" class="flex-1 text-xs py-1.5 rounded text-gray-500 hover:bg-gray-200 transition">文字色</button>
+                                    <button onclick="setGuideMode('mode-marker')" id="btn-marker" class="flex-1 text-xs py-1.5 rounded text-gray-500 hover:bg-gray-200 transition">マーカー</button>
+                                </div>
+                            </div>
+
+                            <div class="flex items-center gap-2">
+                                <span class="text-xs text-gray-500">文字サイズ</span>
+                                <select id="fontSize" class="flex-1 text-sm border-gray-300 rounded border p-1">
+                                    <option value="text-lg">小</option>
+                                    <option value="text-2xl" selected>中</option>
+                                    <option value="text-3xl">大</option>
+                                    <option value="text-4xl">特大</option>
+                                </select>
+                            </div>
+                            <div class="flex items-center gap-2">
+                                <span class="text-xs text-gray-500">方向</span>
+                                <button id="toggleDirection" onclick="toggleDirection()" class="flex-1 text-xs bg-white border border-gray-300 py-1.5 rounded hover:bg-gray-50 transition">
+                                    横書き
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <!-- Stats -->
+                    <div class="border-t pt-4">
+                        <div class="grid grid-cols-2 gap-4 text-center">
+                            <div>
+                                <div class="text-xs text-gray-500">文字数</div>
+                                <div class="text-xl font-bold text-gray-800"><span id="charCount">0</span> <span class="text-xs font-normal">文字</span></div>
+                            </div>
+                            <div>
+                                <div class="text-xs text-gray-500">予想所要時間</div>
+                                <div class="text-xl font-bold text-indigo-600"><span id="timeEstimate">0:00</span></div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Action Button -->
+            <div class="p-4 border-t border-gray-200 bg-gray-50">
+                <button id="prepareBtn" onclick="prepareReader()" class="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-3 rounded-xl shadow-md transition transform active:scale-95 flex items-center justify-center gap-2">
+                    <i class="fas fa-check"></i> 読書を開始する
+                </button>
+            </div>
+        </div>
+
+        <!-- Right Panel: Reader Display -->
+        <div class="flex-1 bg-[#fbfbf6] relative flex flex-col h-full">
+            <!-- Reader Container -->
+            <div id="readerContainer" class="flex-1 p-6 md:p-12 overflow-auto relative font-mincho leading-loose text-gray-800 text-2xl tracking-widest cursor-pointer select-none" onclick="togglePlay()">
+                <!-- Added mode-underline class by default -->
+                <div id="readerContent" class="max-w-3xl mx-auto min-h-[50vh] transition-all duration-300 mode-underline">
+                    <div class="text-gray-400 text-center mt-20 flex flex-col items-center">
+                        <i class="fas fa-book-reader text-4xl mb-4 opacity-50"></i>
+                        <p>左のパネルでテキストを入力し、<br>「読書を開始する」を押してください。</p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Floating Controls (Bottom) -->
+            <div id="playerControls" class="absolute bottom-6 left-1/2 transform -translate-x-1/2 bg-white/90 backdrop-blur-sm shadow-xl rounded-full px-6 py-3 flex items-center gap-6 border border-gray-200 hidden transition-all duration-300 z-30">
+                <button onclick="resetReader()" class="text-gray-400 hover:text-gray-600 transition p-2" title="最初に戻る">
+                    <i class="fas fa-undo"></i>
+                </button>
+                
+                <button id="playPauseBtn" onclick="togglePlay()" class="bg-indigo-600 hover:bg-indigo-700 text-white w-12 h-12 rounded-full flex items-center justify-center shadow-lg transition transform active:scale-95 text-lg">
+                    <i class="fas fa-play ml-1"></i>
+                </button>
+
+                <div class="flex flex-col items-center w-24">
+                    <div class="w-full bg-gray-200 rounded-full h-1.5 mb-1">
+                        <div id="progressBar" class="bg-indigo-500 h-1.5 rounded-full" style="width: 0%"></div>
+                    </div>
+                    <span id="progressText" class="text-[10px] text-gray-500 font-mono">0%</span>
+                </div>
+            </div>
+            
+            <!-- Mobile Toggle -->
+            <button onclick="togglePanel()" class="md:hidden absolute top-4 right-4 z-40 bg-white/80 p-2 rounded-full shadow border text-gray-600">
+                <i class="fas fa-cog"></i>
+            </button>
+        </div>
+    </main>
+
+    <script>
+        // State
+        let isPlaying = false;
+        let currentIndex = 0;
+        let chars = []; // Array of span elements
+        let intervalId = null;
+        let isVertical = false;
+        let totalChars = 0;
+        let currentMode = 'mode-underline';
+
+        // Sample Texts
+        const samples = {
+            ame: `雨ニモマケズ
+宮沢賢治
+
+雨ニモマケズ
+風ニモマケズ
+雪ニモ夏ノ暑サニモマケヌ
+丈夫ナカラダヲモチ
+慾ハナク
+決シテ怒ラズ
+イツモシヅカニワラッテヰル
+一日ニ玄米四合ト
+味噌ト少シノ野菜ヲタベ
+アラユルコトヲ
+ジブンヲカンジョウニ入レズニ
+ヨクミキキシワカリ
+ソシテワスレズ
+野原ノ松ノ林ノ蔭ノ
+小サナ萓ブキノ小屋ニヰテ
+東ニ病気ノコドモアレバ
+行ッテ看病シテヤリ
+西ニツカレタ母アレバ
+行ッテソノ稲の束ヲ負ヒ
+南ニ死ニサウナ人アレバ
+行ッテコハガラナクテモイイトイヒ
+北ニケンカヤソショウアレバ
+ツマラナイカラヤメロトイヒ
+ヒドリノトキハナミダヲナガシ
+サムサノナツハオロオロアルキ
+ミンナニデクノボートヨバレ
+ホメラレモセズ
+クニモサレズ
+サウイフモノニ
+ワタシハナリタイ`,
+
+            melos: `走れメロス
+太宰治
+
+　メロスは激怒した。必ず、かの邪智暴虐の王を除かなければならぬと決意した。メロスには政治がわからぬ。メロスは、村の牧人である。笛を吹き、羊と遊んで暮して来た。けれども邪悪に対しては、人一倍に敏感であった。
+　きょう未明メロスは村を出発し、野を越え山越え、十里はなれた此のシラクスの市にやって来た。メロスには父も、母も無い。女房も無い。十六の、内気な妹と二人暮しだ。この妹は、村の或る律気な一牧人を、近々、花婿として迎える事になっていた。結婚式も間近かなのである。メロスは、それゆえ、花嫁の衣裳やら祝宴の御馳走やらを買いに、はるばる市にやって来たのだ。先ず、その品々を買い集め、それから都の大路をぶらぶら歩いた。メロスには竹馬の友があった。セリヌンティウスである。今は此のシラクスの市で、石工をしている。その友を、これから訪ねてみるつもりなのだ。久しく逢わなかったのだから、訪ねて行くのが楽しみである。
+　歩いているうちにメロスは、まちの様子を怪しく思った。ひっそりしている。もう既に日も落ちて、まちの暗いのは当りまえだが、けれども、なんだか、夜のせいばかりでは無く、市全体が、やけに寂しい。のんきなメロスも、だんだん不安になって来た。路で逢った若い衆をつかまえて、何かあったのか、と尋ねた。若い衆は、首を振って答えなかった。しばらく歩いて老爺に逢い、こんどはもっと語勢を強くして質問した。老爺は答えなかった。メロスは両手で老爺のからだをゆすぶって質問を重ねた。老爺は、あたりをはばかる低声で、わずか答えた。
+「王様は、人を殺します。」
+「なぜ殺すのだ。」
+「悪心を抱いている、というのですが、誰もそんな、悪心を持っては居りませぬ。」
+「たくさんの人を殺したのか。」
+「はい、はじめは王様の妹婿さまを。それから、御自身のお世継を。それから、妹さまを。それから、妹さまの御子さまを。それから、皇后さまを。それから、賢臣のアレキス様を。」
+「おどろいた。国王は乱心か。」
+「いいえ、乱心ではございませぬ。人を、信ずる事が出来ぬ、というのです。このごろは、臣下の心をも、お疑いになり、少しく派手な暮しをしている者には、人質ひとりずつ差し出すことを命じて居ります。御命令を拒めば十字架にかけられて、殺されます。きょうは、六人殺されました。」`,
+
+            kusamakura: `草枕
+夏目漱石
+
+　山路を登りながら、こう考えた。
+　智に働けば角が立つ。情に棹させば流される。意地を通せば窮屈だ。とかくに人の世は住みにくい。
+　住みにくさが高じると、安い所へ引き越したくなる。どこへ越しても住みにくいと悟った時、詩が生まれて、画が出来る。
+　人の世を作ったものは神でもなければ鬼でもない。やはり向う三軒両隣りにちらちらするただの人である。ただの人が作った人の世が住みにくいからとて、越す国はあるまい。あれば人でなしの国へ行くばかりだ。人でなしの国は人の世よりもなお住みにくかろう。
+　越す事のならぬ世が住みにくければ、住みにくい所をどれほどか、寛容て、束の間の命を、束の間でも住みよくせねばならぬ。ここに詩人という天職が出来て、ここに画家という使命が降る。あらゆる芸術の士は人の世を長閑にし、人の心を豊かにするが故に尊い。
+　住みにくき世から、住みにくき煩いを引き抜いて、ありがたい世界をまのあたりに写すのが詩である、画である。あるは音楽と彫刻である。こまかに云えば写さないでもよい。ただまのあたりに見れば、そこに詩も生き、歌も湧く。着想を紙に落さぬとも、鏘瑲たる音調は胸裏に起る。丹青は画架に向って塗抹せんでも五彩の絢爛は自ずから心眼に映る。ただおのが住む世を、かく観じ得て、霊台方寸のカメラに澆季溷濁の俗界を清くうららかに収め得れば足る。この故に無声の詩人には一句なくして詩あり。無色の画家には尺縑なくして画あり。かくのごとき観念を具し得る世の人は、粒々辛苦の金銭を積み爪たてて得たるにあらずといえども、富豪の子よりも、国王の寵児よりも幸福である。世の塵に塗れつつ、なお俗界を離るる心持ちといえるもこれか。`,
+
+            lemon: `檸檬
+梶井基次郎
+
+　えたいの知れない不吉な塊が私の心を始終圧えつけていた。焦躁と言おうか、嫌悪と言おうか――酒を飲んだあとに宿酔があるように、酒を毎日飲んでいると宿酔に相当した時期がやって来る。それが来たのだ。これはちょっといけなかった。結果した肺尖カタルや神経衰弱がいけないのではない。また背を焼くような借金などがいけないのではない。いけないのはその不吉な塊だ。以前私を喜ばせたどんな美しい音楽も、どんな美しい詩の一節も辛抱がならなくなった。蓄音器を聴かせてもらいにわざわざ出かけて行っても、最初の二三小節で不意に立ち上がってしまいたくなる。何かが私を居堪らなくさせるのだ。それで始末に悪いことには、精神的に持病のある上に、何とも言えず侘しい気分で、あたり構わず興奮していた。
+　私がその頃好んだものといえば、みすぼらしくて美しいもの、というよりは、むしろボロくずのようなものばかりであった。崩れかかった街路の並樹、それに寺院の土塀、それから歩いていると臭って来る甘栗屋の香ばしい匂い、裏町へ入ればそこで売っている干海老の香、焼卵の香、安っぽい駄菓子屋の、赤だの青だのの、女の着物の裏地につかうようなおもちゃが並んでいるの、ああいったものが何故か私の心を慰めた。
+　それからまた、私は何処かへ入って行くのが好きだった。硝子障子の嵌まった家、それから二階、……
+　生活がまだ蝕まれていなかった以前私の好きであった所は、例えば丸善であった。赤や黄のオードコロンやオードキニーネ。洒落た切子細工や、典雅なロココ趣味の浮模様を持った琥珀色や翡翠色の香水瓶。煙管、小刀、石鹸、煙草。私はそんなものを見るのに小一時間も費すことがあった。そして結局一等いい鉛筆を一本買うくらいの贅沢をするのだった。
+　しかしここももうその頃の私にとっては重苦しい場所に過ぎなかった。書籍、学生、勘定台、これらはみな借金取りの亡霊のように私には見えるのだった。
+　或る朝、私は友人の底へ下宿していた友人を訪ねて行った。友人は不在だった。私は仕方なくブラブラとあてもなく歩き出した。`,
+
+            sangetsuki: `山月記
+中島敦
+
+　隴西の李徴は博学才穎、天宝の末年、若くして名を虎榜に連ね、ついに江南尉に補せられたが、性、狷介、自ら恃むところ頗る厚く、賤吏に甘んずるを潔しとしなかった。いくばくもなく官を退いた後は、故山、カク略に帰臥し、人と交わりを絶って、ひたすら詩作に耽った。下吏となって長く膝を俗悪な大官の前に屈するよりは、詩家としての名を死後百年に遺そうとしたのである。しかし、文名は容易に揚がらず、生活は日を追って苦しくなる。李徴は次第に焦躁に駆られて来た。この頃からその容貌も峭刻となり、肉落ち骨秀で、眼光のみ徒らに炯々として、かつて進士に登第した頃の豊頬の美少年の面影は、どこにも求めようがない。数年の後、貧窮に堪えず、妻子の衣食のために遂に節を屈して、再び東へ赴き、一地方官吏の職を奉ずることになった。一方、これは、己の詩業に半ば絶望したためでもある。かつての同輩は既に遥か高位に進み、彼が昔、鈍物として歯牙にもかけなかったその連中の下命を拝さねばならぬことが、往年の俊才李徴の自尊心を如何に傷つけたかは、想像に難くない。彼は怏々として楽しまず、狂悖の性は愈々抑え難くなった。一年の後、公用で旅に出、汝水のほとりに宿った時、遂に発狂した。或夜半、急に顔色を変えて寝床から起上ると、何か訳の分らぬことを叫びつつ、そのまま下へ飛び降りて、闇の中へ駆け出した。彼は二度と戻って来なかった。附近の山野を捜索しても、何の手掛りもない。その後、李徴がどうなったかを知る者は、誰一人いなかった。
+　翌年、監察御史、陳郡の袁傪という者、勅命を奉じて嶺南へ使いし、途に商於の地に宿った。次の朝まだ暗いうちに出発しようとしたところ、駅吏が言うことに、これから先の道には人喰虎が出る故、旅人の通る時は、白昼でも、必ず多くの人夫を恃み、銃隊を整えて過るのが例となっています。心ならずも、貴官のためを思えば、夜明けを待たれたが宜しいでしょうと。袁傪は、しかし、供廻りの多勢なのを恃み、駅吏の言葉を斥けて、出発した。残月の光をたよりに林中の草地を通って行った時、果して一匹の猛虎が叢の中から躍り出た。虎は、あわや袁傪に躍り掛るかと見えたが、忽ち身を翻して、元の叢に隠れた。叢の中から人間の声で「あぶないところだった」と繰返し呟くのが聞えた。その声に袁傪は聞き憶えがあった。驚懼の中にも、彼は咄嗟に思いあたって、叫んだ。「その声は、我が友、李徴子ではないか？」`
+        };
+
+        // DOM Elements
+        const sourceText = document.getElementById('sourceText');
+        const readerContent = document.getElementById('readerContent');
+        const readerContainer = document.getElementById('readerContainer');
+        const speedInput = document.getElementById('speedInput');
+        const speedDisplay = document.getElementById('speedDisplay');
+        const charCountEl = document.getElementById('charCount');
+        const timeEstimateEl = document.getElementById('timeEstimate');
+        const playerControls = document.getElementById('playerControls');
+        const playPauseBtn = document.getElementById('playPauseBtn');
+        const progressBar = document.getElementById('progressBar');
+        const progressText = document.getElementById('progressText');
+        const controlPanel = document.getElementById('controlPanel');
+        const fontSizeSelect = document.getElementById('fontSize');
+        const sampleSelect = document.getElementById('sampleSelect');
+
+        // Init
+        window.addEventListener('resize', handleResize);
+        
+        // Settings Listeners
+        speedInput.addEventListener('input', (e) => {
+            speedDisplay.innerText = e.target.value;
+            calculateEstimate();
+            if (isPlaying) {
+                // Restart timer with new speed
+                stopTimer();
+                startTimer();
+            }
+        });
+
+        sourceText.addEventListener('input', calculateEstimate);
+        fontSizeSelect.addEventListener('change', updateFontSize);
+
+        function updateFontSize() {
+            // Keep existing classes, remove old size, add new size
+            const classes = readerContent.className.split(' ');
+            const newClasses = classes.filter(c => !c.startsWith('text-'));
+            newClasses.push(fontSizeSelect.value);
+            readerContent.className = newClasses.join(' ');
+        }
+
+        function setGuideMode(mode) {
+            currentMode = mode;
+            
+            // Remove all mode classes
+            readerContent.classList.remove('mode-underline', 'mode-marker', 'mode-text');
+            // Add selected mode
+            readerContent.classList.add(mode);
+
+            // Update button styles
+            const modes = ['mode-underline', 'mode-text', 'mode-marker'];
+            modes.forEach(m => {
+                const btnName = m.replace('mode-', 'btn-');
+                const btn = document.getElementById(btnName);
+                if (m === mode) {
+                    btn.classList.remove('text-gray-500', 'hover:bg-gray-200');
+                    btn.classList.add('bg-white', 'text-indigo-600', 'shadow-sm', 'font-bold');
+                } else {
+                    btn.classList.add('text-gray-500', 'hover:bg-gray-200');
+                    btn.classList.remove('bg-white', 'text-indigo-600', 'shadow-sm', 'font-bold');
+                }
+            });
+        }
+
+        function calculateEstimate() {
+            const text = sourceText.value;
+            const count = text.replace(/\s/g, '').length;
+            const speed = parseInt(speedInput.value);
+            
+            charCountEl.innerText = count;
+            totalChars = count;
+            
+            if (count > 0) {
+                const minutes = count / speed;
+                const m = Math.floor(minutes);
+                const s = Math.floor((minutes - m) * 60);
+                timeEstimateEl.innerText = `${m}:${s.toString().padStart(2, '0')}`;
+            } else {
+                timeEstimateEl.innerText = "0:00";
+            }
+        }
+
+        // Text Cleaners
+        function cleanText(triggerFeedback = true) {
+            let text = sourceText.value;
+            const originalText = text;
+            
+            // 0. Convert <br> to newlines (preserve structure from HTML/XHTML source)
+            text = text.replace(/<br\s*\/?>/gi, '\n');
+
+            // 1. Remove XHTML Ruby Text (<rt>...</rt>) and Parentheses (<rp>...</rp>)
+            // Use non-greedy match .*? to handle inline tags correctly
+            text = text.replace(/<rt[^>]*>[\s\S]*?<\/rt>/gi, '');
+            text = text.replace(/<rp[^>]*>[\s\S]*?<\/rp>/gi, '');
+            
+            // 2. Remove all remaining HTML/XHTML tags (like <ruby>, <div>, <p>, <body>, etc.)
+            text = text.replace(/<[^>]+>/g, '');
+
+            // 3. Standard Aozora Ruby: 《...》 
+            text = text.replace(/《[^》]*》/g, '');
+            
+            // 4. Aozora Footnotes: ［...］
+            text = text.replace(/［[^］]*］/g, '');
+            
+            // 5. Spacers: ｜ (Full width) or | (Half width)
+            text = text.replace(/[｜|]/g, '');
+            
+            // 6. Common Ruby-like Parenthesis Cleaner
+            // Pattern: Kanji + (Hiragana/Katakana)
+            text = text.replace(/([\u4e00-\u9faf])\s*[（(]([\u3040-\u309f\u30a0-\u30ff]+)[)）]/g, '$1');
+
+            sourceText.value = text;
+            calculateEstimate();
+            
+            // Check if cleaning actually did anything
+            if (triggerFeedback) {
+                if (text === originalText && text.trim().length > 0) {
+                    // Check if the user might have pasted raw text with ruby inline
+                    // Heuristic: If we find no tags but text exists, warn the user.
+                    if (!originalText.includes('<') && !originalText.includes('《')) {
+                        alert("ルビなどのタグが見つかりませんでした。\n\nブラウザの画面上の文字をそのままコピーすると、ルビが本文と混ざってしまい削除できません。\n\n【解決策】\n・青空文庫の「テキストファイル(.txt)」の中身を使う\n・または、ページの「ソースを表示」してコピーする\n\nことをお勧めします。");
+                    } else {
+                        // Tags existed but nothing changed? Or maybe just simple text.
+                        // Just show done.
+                         showFeedbackBtn();
+                    }
+                } else {
+                    showFeedbackBtn();
+                }
+            }
+        }
+        
+        function showFeedbackBtn() {
+            const btn = document.getElementById('cleanBtn');
+            if(btn) {
+                 const original = btn.innerHTML;
+                 btn.innerHTML = '<i class="fas fa-check"></i> 完了';
+                 btn.classList.add('bg-green-100', 'text-green-700', 'border-green-300');
+                 setTimeout(() => {
+                    btn.innerHTML = original;
+                    btn.classList.remove('bg-green-100', 'text-green-700', 'border-green-300');
+                 }, 1500);
+            }
+        }
+
+        function loadSelectedSample() {
+            const key = sampleSelect.value;
+            if (samples[key]) {
+                sourceText.value = samples[key];
+                calculateEstimate();
+                
+                // Visual feedback check for button existence
+                const btn = document.getElementById('loadSampleBtn');
+                if(btn) {
+                    const originalText = '<i class="fas fa-check"></i> 読込';
+                    btn.innerHTML = '完了';
+                    setTimeout(() => btn.innerHTML = '読込', 1000);
+                }
+            }
+        }
+
+        function toggleDirection() {
+            isVertical = !isVertical;
+            const btn = document.getElementById('toggleDirection');
+            
+            if (isVertical) {
+                btn.innerText = "縦書き中";
+                btn.classList.add("bg-indigo-100", "text-indigo-700", "border-indigo-300");
+                readerContent.classList.add("vertical-text");
+                // Reset styling for vertical
+                readerContent.classList.remove('max-w-3xl', 'mx-auto'); 
+            } else {
+                btn.innerText = "横書き";
+                btn.classList.remove("bg-indigo-100", "text-indigo-700", "border-indigo-300");
+                readerContent.classList.remove("vertical-text");
+                // Restore styling for horizontal
+                readerContent.classList.add('max-w-3xl', 'mx-auto');
+            }
+            // If already prepared, re-render to adjust layout
+            if (chars.length > 0) {
+                // Just ensuring scroll is reset
+                readerContainer.scrollTop = 0;
+                readerContainer.scrollLeft = 0;
+                // Rescroll to current
+                if (currentIndex > 0 && chars[currentIndex]) {
+                   setTimeout(() => scrollIntoViewIfNeeded(chars[currentIndex]), 100);
+                }
+            }
+        }
+
+        // Core Logic
+        function prepareReader() {
+            let text = sourceText.value.trim();
+            
+            // Auto-load if empty
+            if (!text && sampleSelect.value) {
+                loadSelectedSample();
+                text = sourceText.value.trim();
+            }
+
+            if (!text) {
+                alert("テキストを入力するか、サンプルを選択してください");
+                return;
+            }
+
+            // AUTO-CLEAN CHECK
+            // If text contains HTML tags or Aozora brackets, clean automatically
+            if (text.includes('《') || text.includes('<ruby') || text.includes('<rt')) {
+                cleanText(false); // Clean without triggering button animation
+                text = sourceText.value.trim(); // Get new cleaned text
+            }
+
+            // Reset state
+            stopTimer();
+            currentIndex = 0;
+            updatePlayIcon();
+            
+            // Generate HTML
+            // Preserve line breaks
+            const lines = text.split('\n');
+            let html = '';
+            
+            lines.forEach((line, lineIndex) => {
+                if(line.length === 0) {
+                    html += '<br>'; 
+                    return;
+                }
+                
+                html += '<p class="mb-6 indent-4">';
+                const lineChars = line.split('');
+                lineChars.forEach(char => {
+                    html += `<span class="char-span">${char}</span>`;
+                });
+                html += '</p>';
+            });
+
+            readerContent.innerHTML = html;
+            chars = document.querySelectorAll('.char-span');
+            
+            // Re-apply current mode class if it was lost (though container usually keeps it)
+            readerContent.classList.remove('mode-underline', 'mode-marker', 'mode-text');
+            readerContent.classList.add(currentMode);
+            
+            // Show Reader Controls, Hide Setup on mobile
+            playerControls.classList.remove('hidden');
+            if (window.innerWidth < 768) {
+                controlPanel.classList.add('-translate-x-full', 'absolute');
+            }
+
+            // Scroll to top
+            if(isVertical) {
+                readerContainer.scrollLeft = readerContainer.scrollWidth;
+            } else {
+                readerContainer.scrollTop = 0;
+            }
+            
+            updateProgress();
+        }
+
+        function togglePlay() {
+            if (chars.length === 0) return;
+            
+            if (isPlaying) {
+                stopTimer();
+            } else {
+                // If finished, restart
+                if (currentIndex >= chars.length) {
+                    resetReader();
+                }
+                startTimer();
+            }
+            isPlaying = !isPlaying;
+            updatePlayIcon();
+        }
+
+        function startTimer() {
+            const speed = parseInt(speedInput.value);
+            // Calculate interval: 60000ms / chars per minute
+            const interval = 60000 / speed;
+            
+            intervalId = setInterval(() => {
+                if (currentIndex >= chars.length) {
+                    stopTimer();
+                    isPlaying = false;
+                    updatePlayIcon();
+                    return;
+                }
+                
+                // Highlight Logic
+                highlightChar(currentIndex);
+                currentIndex++;
+                updateProgress();
+
+            }, interval);
+        }
+
+        function stopTimer() {
+            clearInterval(intervalId);
+        }
+
+        function resetReader() {
+            stopTimer();
+            isPlaying = false;
+            updatePlayIcon();
+            currentIndex = 0;
+            
+            // Reset styles
+            chars.forEach(span => {
+                span.classList.remove('char-active', 'char-read');
+            });
+            
+            if(isVertical) {
+                readerContainer.scrollTo({ left: readerContainer.scrollWidth, behavior: 'smooth' });
+            } else {
+                readerContainer.scrollTo({ top: 0, behavior: 'smooth' });
+            }
+            
+            updateProgress();
+        }
+
+        function highlightChar(index) {
+            // Previous char becomes "read"
+            if (index > 0) {
+                chars[index - 1].classList.remove('char-active');
+                chars[index - 1].classList.add('char-read');
+            }
+            
+            // Current char becomes "active"
+            const currentEl = chars[index];
+            currentEl.classList.add('char-active');
+            
+            // Auto Scroll
+            scrollIntoViewIfNeeded(currentEl);
+        }
+
+        function scrollIntoViewIfNeeded(element) {
+            const containerRect = readerContainer.getBoundingClientRect();
+            const elementRect = element.getBoundingClientRect();
+            const scrollMargin = 150; // Distance from edge to trigger scroll
+
+            if (isVertical) {
+                // Vertical (scrolls horizontally R -> L)
+                if (elementRect.left < containerRect.left + scrollMargin || elementRect.right > containerRect.right - scrollMargin) {
+                     element.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+                }
+            } else {
+                // Horizontal (scrolls vertically T -> B)
+                if (elementRect.bottom > containerRect.bottom - scrollMargin || elementRect.top < containerRect.top + scrollMargin) {
+                    element.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' });
+                }
+            }
+        }
+
+        function updateProgress() {
+            const percent = chars.length > 0 ? Math.round((currentIndex / chars.length) * 100) : 0;
+            progressBar.style.width = `${percent}%`;
+            progressText.innerText = `${percent}%`;
+        }
+
+        function updatePlayIcon() {
+            if (isPlaying) {
+                playPauseBtn.innerHTML = '<i class="fas fa-pause"></i>';
+                playPauseBtn.classList.remove('bg-indigo-600');
+                playPauseBtn.classList.add('bg-orange-500');
+            } else {
+                playPauseBtn.innerHTML = '<i class="fas fa-play ml-1"></i>';
+                playPauseBtn.classList.remove('bg-orange-500');
+                playPauseBtn.classList.add('bg-indigo-600');
+            }
+        }
+
+        function togglePanel() {
+            controlPanel.classList.toggle('-translate-x-full');
+            controlPanel.classList.toggle('absolute');
+        }
+
+        function handleResize() {
+            if (window.innerWidth >= 768) {
+                controlPanel.classList.remove('-translate-x-full', 'absolute');
+            } else {
+                controlPanel.classList.add('absolute');
+                if (!chars.length) { // Keep visible if no text loaded yet on mobile
+                    controlPanel.classList.remove('-translate-x-full'); 
+                } else {
+                    controlPanel.classList.add('-translate-x-full'); 
+                }
+            }
+        }
+        
+        // Initial setup check
+        handleResize();
+        calculateEstimate();
+        // Load default simple sample for placeholder visualization
+        // sourceText.value = samples['ame']; 
+        // calculateEstimate();
+
+    </script>
+</body>
+</html>
